@@ -13,6 +13,9 @@ class DesktopTests(unittest.TestCase):
         self.root = tk.Tk()
         self.addCleanup(self.root.destroy)
         self.window = BenchWindow(self.root)
+        for leaf in self.window.job.placements:
+            self.window.job.set_orientation(leaf, "head")
+        self.window._refresh()
         self.root.update()
 
     def test_real_widget_flow_blocks_thick_guard_and_exports_corrected_blank(self):
@@ -57,3 +60,37 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(window.fit.survey.readings[0].before_um, 700)
         self.assertEqual(window.fit.survey.readings[0].trial_um, 240)
         self.assertIn("blocked", window.result.get())
+
+    def test_unconfirmed_leaf_blocks_cutting_until_orientation_is_confirmed(self):
+        from bookmend.workshop.orientation import OrientationPane
+
+        window = self.window
+        # A freshly reopened trial starts with every leaf unconfirmed.
+        window.sample_picker.current(0)
+        window.sample_picker.event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        self.assertTrue(window.export_button.instate(["disabled"]))
+        self.assertIn("awaiting orientation", window.detail.get())
+        guard = window.parts.item("G06", "values")[-1]
+        self.assertIn("orientation", guard.lower())
+
+        pane = OrientationPane(window)
+        self.root.update()
+        pane.leaf.set("Leaf 06")
+        pane.load_leaf()
+        pane.choice.set("tail")
+        pane.apply_orientation()
+        self.root.update()
+        # Leaf 06 is released and its loss is mirrored, while other leaves still gate.
+        self.assertTrue(window.export_button.instate(["disabled"]))
+        self.assertNotIn("orientation", window.parts.item("G06", "values")[-1].lower())
+        hand = window.job.measured_losses["G06"]
+        placed = next(loss for loss in window.job.survey.losses if loss.key == "G06")
+        self.assertEqual(placed.start, window.job.survey.height - hand.end)
+        pane.destroy()
+
+        for leaf in window.job.placements:
+            window.job.set_orientation(leaf, "head")
+        window._refresh()
+        self.root.update()
+        self.assertFalse(window.export_button.instate(["disabled"]))

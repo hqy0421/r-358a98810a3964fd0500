@@ -15,6 +15,9 @@ class BenchTests(unittest.TestCase):
     def setUp(self):
         catalog, surveys = load_bench()
         self.job = Job(surveys[0], catalog)
+        # The classic bench flow assumes the loose leaves are already oriented.
+        for leaf in self.job.placements:
+            self.job.set_orientation(leaf, "head")
 
     def band_at(self, mm):
         return next(band for band in self.job.preview().bands if band.start <= mm < band.end)

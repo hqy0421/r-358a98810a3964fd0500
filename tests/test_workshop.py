@@ -32,6 +32,9 @@ class WorkshopTests(unittest.TestCase):
         self.path = Path(directory.name)
         self.stock, self.surveys = load_bench()
         self.job = Job(self.surveys[0], self.stock)
+        # These workshop checks assume the loose leaves have already been oriented.
+        for leaf in self.job.placements:
+            self.job.set_orientation(leaf, "head")
         self.cover = CaseNotes("Archive 203", "Bench worker", "2026-12-04", "Practice case")
 
     def test_portable_case_preserves_original_and_recomputes_actual_trial(self):

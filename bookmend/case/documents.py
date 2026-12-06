@@ -9,6 +9,13 @@ import re
 from tempfile import NamedTemporaryFile
 
 from bookmend.case.job import GuardChoice, Job
+from bookmend.case.orientation import (
+    HEAD,
+    ORIENTATIONS,
+    LeafMark,
+    LeafPlacement,
+    place_loss,
+)
 from bookmend.case.survey import Loss, Material, Reading, RESERVE_UM, Survey
 
 
@@ -139,10 +146,38 @@ def _mapping(raw, candidate):
     return guards
 
 
+def _placements(raw, candidate):
+    leaves = {loss.leaf for loss in candidate.survey.losses}
+    if raw is None:
+        # v1 cases predate orientation tracking: treat their leaves as confirmed.
+        return {leaf: LeafPlacement(leaf, HEAD) for leaf in leaves}
+    if not isinstance(raw, dict) or set(raw) != leaves:
+        raise ValueError("Leaf placements must correspond to the recorded leaves.")
+    placements = {}
+    for leaf, row in raw.items():
+        object_value(row, ("orientation", "marks"), "Leaf placement")
+        orientation = row["orientation"]
+        if orientation not in ORIENTATIONS:
+            raise ValueError("Leaf orientation is unknown.")
+        marks = []
+        for entry in list_value(row["marks"], 60, "Registration marks"):
+            object_value(entry, ("key", "position_mm"), "Registration mark")
+            mark = LeafMark(
+                token(entry["key"], PART_ID, "Registration mark key"),
+                integer(entry["position_mm"], 0, candidate.survey.height, "Registration mark position"),
+            )
+            marks.append(mark)
+        placement = LeafPlacement(leaf, orientation, tuple(marks))
+        placement.validate()
+        placements[leaf] = placement
+    return placements
+
+
 def _unpack(raw):
-    object_value(raw, ("format", "version", "notes", "source", "working", "stock", "guards", "settings"), "Case")
-    if raw["format"] != "bookmend-case" or type(raw["version"]) is not int or raw["version"] != 1:
-        raise ValueError("This file is not a BookMend v1 case.")
+    base = ("format", "version", "notes", "source", "working", "stock", "guards", "settings")
+    object_value(raw, (*base, "placements") if "placements" in raw else base, "Case")
+    if raw["format"] != "bookmend-case" or type(raw["version"]) is not int or raw["version"] not in (1, 2):
+        raise ValueError("This file is not a supported BookMend case.")
     notes = read_notes(raw["notes"])
     source = survey_from(raw["source"])
     working = survey_from(raw["working"])
@@ -154,6 +189,16 @@ def _unpack(raw):
     if [(item.key, item.leaf) for item in source.losses] != [(item.key, item.leaf) for item in working.losses]:
         raise ValueError("Original leaf references and loss identities must be retained.")
     job = Job(source, _catalog(raw["stock"]))
+    placements = _placements(raw.get("placements"), job)
+    job.placements = placements
+    # Restore the hand readings by inverting the recorded orientation mapping, so
+    # a later turn recomputes from the initial measurement rather than from a
+    # working value already mapped into the volume frame.
+    working_by_key = {loss.key: loss for loss in working.losses}
+    job.measured_losses = {
+        loss.key: place_loss(working_by_key[loss.key], placements[loss.leaf].orientation, source.height)
+        for loss in source.losses
+    }
     job.survey = working
     job.guards = _mapping(raw["guards"], job)
     controls = object_value(raw["settings"], ("lining", "tension", "reversible"), "Case settings")
@@ -194,10 +239,17 @@ def read_payload(path: Path, limit: int = MAX_CASE_BYTES):
 
 def write_case(path: Path, notes: CaseNotes, job: Job):
     value = {
-        "format": "bookmend-case", "version": 1, "notes": asdict(notes),
+        "format": "bookmend-case", "version": 2, "notes": asdict(notes),
         "source": asdict(job.original), "working": asdict(job.survey),
         "stock": [asdict(item) for item in job.catalog.values()],
         "guards": {key: asdict(choice) for key, choice in job.guards.items()},
+        "placements": {
+            leaf: {
+                "orientation": placement.orientation,
+                "marks": [asdict(mark) for mark in placement.marks],
+            }
+            for leaf, placement in job.placements.items()
+        },
         "settings": {"lining": job.lining, "tension": job.tension, "reversible": job.reversible},
     }
     body = json.dumps(value, ensure_ascii=False, indent=2) + "\n"

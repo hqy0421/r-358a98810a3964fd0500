@@ -19,6 +19,7 @@ from bookmend.workshop.folder import FolderPane
 from bookmend.workshop.gauges import GaugePane
 from bookmend.workshop.inspection import InspectionPane
 from bookmend.workshop.inventory import InventoryPane
+from bookmend.workshop.orientation import ORIENTATION_LABELS, OrientationPane
 from bookmend.workshop.packing import StockPane, TrayPane
 from bookmend.workshop.photos import PhotoPane
 from bookmend.workshop.returning import ReturnPane
@@ -149,6 +150,7 @@ class BenchWindow(ttk.Frame):
             ("Open case", self._open_case_file),
             ("Save case", lambda: CoverPane(self, self.job, self.case_notes)),
             ("Survey intake", lambda: IntakePane(self, self.job.original)),
+            ("Leaf orientation", lambda: OrientationPane(self)),
             ("Inventory", lambda: InventoryPane(self, self.material_log)),
             ("Stock plan", lambda: StockPane(self, self.fit)),
             ("Tray check", lambda: TrayPane(self, self.fit)),
@@ -320,9 +322,11 @@ class BenchWindow(ttk.Frame):
         blocked = sum(band.slack < 0 for band in self.fit.bands)
         before = min(band.before_slack for band in self.fit.bands)
         after = min(band.slack for band in self.fit.bands)
+        unconfirmed = sum(not placement.confirmed for placement in self.job.placements.values())
         self.result.set("Trial fits · ready to cut" if self.fit.ready else "Trial blocked")
+        gate = f"   ·   {unconfirmed} leaf(ves) awaiting orientation" if unconfirmed else ""
         self.detail.set(f"Minimum margin  {before:+d} → {after:+d} µm   ·   "
-                        f"{blocked} tight bands   ·   {len(self.fit.uncovered)} uncovered losses")
+                        f"{blocked} tight bands   ·   {len(self.fit.uncovered)} uncovered losses{gate}")
         self.export_button.state(["!disabled" if self.fit.ready else "disabled"])
         self.parts.delete(*self.parts.get_children())
         leaves = {item.key: item.leaf for item in self.fit.survey.losses}
@@ -333,6 +337,11 @@ class BenchWindow(ttk.Frame):
                 f"{part.key} · {location}", part.material.label, f"{part.width} × {part.length} mm", status,
             ))
         self._draw()
+
+    def sync_orientation(self):
+        """Refresh the bench after an orientation pane changes a leaf placement."""
+        self.notice.set("Leaf orientation updated; loss positions recomputed from the hand readings.")
+        self._refresh()
 
     def _axis(self):
         start = 146

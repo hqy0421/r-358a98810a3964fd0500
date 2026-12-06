@@ -15,10 +15,21 @@ With Python 3.11+ and Tk 8.6, run `python -m bookmend` from the repository. The 
 
 Spine positions run from the head to the tail in millimetres. A guard extends by the chosen lap at both ends of its measured loss and adds one lap to the missing edge depth. The bench requires a 3 mm minimum lap and a blank fully on the spine. It checks stock dimensions, grain direction, reversible rating and tension. A dry-fit band accumulates the material gauges wherever accepted blanks overlap. It passes when trial clearance covers that stack plus the tension reserve. Both the material ratings and the sizing rules are synthetic workshop rules.
 
+## Loose-leaf orientation
+
+Before a loose page is laid back, its loss and registration-mark readings are hand measurements in the **leaf's own head-to-tail frame**. Open **Leaf orientation** and confirm which edge of each leaf meets the spine head:
+
+- **Unconfirmed** keeps the hand values on screen but holds that leaf's guards out of the dry fit, marks the losses uncovered, blocks the cutting SVG and disables export. No stock is cut against an uncertain head/tail.
+- **Leaf head → spine head** maps the hand readings unchanged into the volume frame.
+- **Leaf head → spine tail** turns the leaf end for end: each position is mirrored about the spine height, while the missing-edge depth and the loss identity (e.g. `G06`) stay the same.
+
+Every turn recomputes the in-volume geometry from the frozen initial hand reading rather than from a previously mapped value, so flipping again or changing head/tail cannot accumulate drift. The dry-fit band, guard and cut piece keep following the same loss key through every turn. Registration marks recorded in the leaf frame are shown next to their mapped position in the volume. Orientation decisions and marks are saved in v2 case files; older v1 cases still open with their leaves treated as head-confirmed.
+
 ## Public tests
 
 ```bash
 python3 -B -m unittest discover -s tests -p 'test_bench.py' -v
+python3 -B -m unittest discover -s tests -p 'test_orientation.py' -v
 xvfb-run -a -s '-screen 0 1280x850x24' python3 -B -m unittest discover -s tests -p 'test_desktop.py' -v
 ```
 
